@@ -31,64 +31,146 @@ export function useApp(): AppValue {
 
 const NOTIF_KEY = "safelock.notifications";
 const NAME_KEY = "safelock.displayName";
+const CURSOR_KEY = "safelock.logCursor"; // newest history entry already turned into a notification
+
+// History entries (written by the ESP32 into the OWNER's history) that deserve a notification.
+// Driving notifications from history means events that happened while the app was closed
+// still show up the next time it opens.
+const LOG_NOTIFS: Record<string, { kind: Kind; title: string; body: string }> = {
+  DEPOSIT_COMPLETED: { kind: "deposit", title: "Deposit confirmed", body: "Your item is locked in. Share your PIN with the recipient." },
+  ITEM_RETRIEVED: { kind: "pickup", title: "Item picked up", body: "Your item was retrieved and the locker is free." },
+  PIN_REJECTED: { kind: "system", title: "Wrong PIN attempt", body: "A wrong PIN was entered for your item." },
+};
+
+// `ts` (server time) comes from the firmware patch; add `ts?: number` to LogEntry in types.ts.
+type LogWithExtras = LogEntry & { ts?: number; details?: string };
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [studentId, setStudentId] = useState<string | null | undefined>(undefined);
   const [view, setView] = useState<LockerView | null>(null);
   const [deposit, setDeposit] = useState<Deposit | null>(null);
   const [history, setHistory] = useState<LogEntry[]>([]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [displayName, setDisplayName] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [storageReady, setStorageReady] = useState(false);
   const prevState = useRef<LockerState | null>(null);
   const notifsLoaded = useRef(false);
+  const logCursor = useRef<string | null>(null); // null = never set on this install
 
-  const notify = useCallback((kind: Kind, title: string, body: string) => {
+  const notify = useCallback((kind: Kind, title: string, body: string, atMs?: number) => {
     const id = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
-    setNotifications((list) => [{ id, kind, title, body, at: new Date().toISOString(), read: false }, ...list].slice(0, 100));
+    const at = new Date(atMs && atMs > 0 ? atMs : Date.now()).toISOString();
+    setNotifications((list) => [{ id, kind, title, body, at, read: false }, ...list].slice(0, 100));
   }, []);
 
+  // Load saved notifications, display name and the notification cursor.
   useEffect(() => {
-    AsyncStorage.multiGet([NOTIF_KEY, NAME_KEY])
+    AsyncStorage.multiGet([NOTIF_KEY, NAME_KEY, CURSOR_KEY])
       .then((pairs) => {
         const n = pairs[0]?.[1];
         const name = pairs[1]?.[1];
+        const cursor = pairs[2]?.[1];
         if (n) setNotifications(JSON.parse(n) as AppNotification[]);
         if (name) setDisplayName(name);
+        if (cursor != null) logCursor.current = cursor;
       })
       .catch(() => {})
-      .finally(() => { notifsLoaded.current = true; });
+      .finally(() => {
+        notifsLoaded.current = true;
+        setStorageReady(true);
+      });
   }, []);
   useEffect(() => {
     if (notifsLoaded.current) AsyncStorage.setItem(NOTIF_KEY, JSON.stringify(notifications)).catch(() => {});
   }, [notifications]);
 
+  // Sign in, then watch which student this device is linked to.
+  // FIX: `cancelled` stops a listener from being created (and leaking) if we unmount mid sign-in.
   useEffect(() => {
+    let cancelled = false;
     let off = () => {};
     svc.signIn()
-      .then(() => { off = svc.watchStudentId(setStudentId); })
-      .catch((e: unknown) => { setError(errorMessage(e)); setStudentId(null); });
-    return () => off();
+      .then(() => {
+        if (!cancelled) off = svc.watchStudentId(setStudentId);
+      })
+      .catch((e: unknown) => {
+        setError(errorMessage(e));
+        setStudentId(null);
+      });
+    return () => {
+      cancelled = true;
+      off();
+    };
   }, []);
 
   useEffect(() => {
-    if (!studentId) return;
+    // FIX: clear stale data when the student is unlinked, so nothing from the old link lingers.
+    if (!studentId) {
+      setView(null);
+      setDeposit(null);
+      setHistory([]);
+      setHistoryLoaded(false);
+      prevState.current = null;
+      return;
+    }
+
     const offLocker = svc.watchLocker((v) => {
       setView(v);
       const prev = prevState.current;
       prevState.current = v.state;
-      if (prev && prev !== "OFFLINE" && v.state === "OFFLINE") notify("system", "Locker offline", "The locker stopped reporting. Check its Wi-Fi or power.");
+      // Ignore UNKNOWN -> OFFLINE: UNKNOWN is the state before the first snapshot arrives.
+      if (prev && prev !== "OFFLINE" && prev !== "UNKNOWN" && v.state === "OFFLINE") {
+        notify("system", "Locker offline", "The locker stopped reporting. Check its Wi-Fi or power.");
+      }
       if (prev === "OFFLINE" && v.state !== "OFFLINE") notify("system", "Locker back online", "The locker is reporting again.");
     });
-    const offDeposit = svc.watchDeposit(studentId, ({ deposit: dep, event }) => {
-      setDeposit(dep);
-      if (event === "DEPOSIT_CONFIRMED") notify("deposit", "Deposit confirmed", "Your item is locked in. Share your PIN with the recipient.");
-      if (event === "ITEM_RETRIEVED") notify("pickup", "Item picked up", "Your item was retrieved and the locker is free.");
+
+    // Deposit state only. Notifications now come from history (below) so they are not duplicated.
+    const offDeposit = svc.watchDeposit(studentId, ({ deposit: dep }) => setDeposit(dep));
+
+    const offHistory = svc.watchHistory(studentId, (rows) => {
+      setHistory(rows);
+      setHistoryLoaded(true);
     });
-    const offHistory = svc.watchHistory(studentId, setHistory);
-    return () => { offLocker(); offDeposit(); offHistory(); };
+
+    return () => {
+      offLocker();
+      offDeposit();
+      offHistory();
+    };
   }, [studentId, notify]);
+
+  // NEW: turn unseen history entries into notifications (works for events missed while the app was closed).
+  useEffect(() => {
+    if (!storageReady || !studentId || !historyLoaded) return;
+
+    // Firebase push IDs sort chronologically, so the largest id is the newest entry.
+    const maxId = history.reduce((m, l) => (l.id > m ? l.id : m), "");
+    const cursor = logCursor.current;
+
+    // First run on this install: treat existing history as already seen (no notification flood).
+    if (cursor === null) {
+      logCursor.current = maxId;
+      AsyncStorage.setItem(CURSOR_KEY, maxId).catch(() => {});
+      return;
+    }
+
+    const fresh = (history as LogWithExtras[])
+      .filter((l) => l.id > cursor && LOG_NOTIFS[l.event])
+      .reverse(); // history is newest-first; notify oldest-first so the newest ends on top
+    for (const l of fresh) {
+      const n = LOG_NOTIFS[l.event];
+      notify(n.kind, n.title, n.body, l.ts);
+    }
+
+    if (maxId > cursor) {
+      logCursor.current = maxId;
+      AsyncStorage.setItem(CURSOR_KEY, maxId).catch(() => {});
+    }
+  }, [history, historyLoaded, studentId, storageReady, notify]);
 
   const refreshHistory = useCallback(async () => {
     if (!studentId) return;
