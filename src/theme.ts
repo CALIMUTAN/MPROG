@@ -35,7 +35,7 @@ export const KIND_META: Record<Kind, { fg: string; soft: string }> = {
   system: { fg: colors.offline, soft: colors.offlineSoft },
 };
 
-// Maps the event names your ESP32 writes to /locker_logs.
+// Maps the event names your ESP32 writes to /locker_logs/<studentId>.
 export const EVENT_META: Record<string, { label: string; kind: Kind; icon: IconName }> = {
   OWNER_ID_VALIDATED: { label: "ID scanned, locker opened", kind: "deposit", icon: "scan-outline" },
   DEPOSIT_COMPLETED: { label: "Deposit completed", kind: "deposit", icon: "download-outline" },
@@ -43,6 +43,8 @@ export const EVENT_META: Record<string, { label: string; kind: Kind; icon: IconN
   PIN_ACCEPTED: { label: "PIN accepted, locker opened", kind: "pickup", icon: "key-outline" },
   PIN_REJECTED: { label: "Wrong PIN attempt", kind: "alert", icon: "warning-outline" },
   RETRIEVAL_COMPLETED: { label: "Pickup completed", kind: "pickup", icon: "checkmark-done-outline" },
+  // Written into the OWNER's history when someone else collects the item (firmware patch).
+  ITEM_RETRIEVED: { label: "Your item was picked up", kind: "pickup", icon: "checkmark-done-outline" },
   FLOW_CANCELLED: { label: "Operation cancelled", kind: "alert", icon: "close-circle-outline" },
   STUDENT_SAVE_FAILED: { label: "Could not save student record", kind: "alert", icon: "alert-circle-outline" },
   OWNER_SAVE_FAILED: { label: "Could not save deposit", kind: "alert", icon: "alert-circle-outline" },

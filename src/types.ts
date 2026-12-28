@@ -14,11 +14,27 @@ export type LockerView = {
   door: "OPEN" | "CLOSED" | null;
   locked: boolean | null;
   rssi?: number;
-  updatedAt?: number;
+  updatedAt?: number; // Firebase server time, ms
 };
-export type Deposit = { pin: string; created_at: string };
+
+// Mirrors /owner_deposits/<studentId> exactly as the ESP32 writes it.
+// There is deliberately NO pin here: the PIN lives only in /active_locker, which the app cannot read.
+export type Deposit = { status: "STORED"; deposited_at: number }; // deposited_at = Firebase server time, ms
+
 export type DepositEvent = "DEPOSIT_CONFIRMED" | "ITEM_RETRIEVED" | null;
-export type LogEntry = { id: string; event: string; details?: string; timestamp?: string; student_id?: string };
+
+// Mirrors /locker_logs/<studentId>/<pushId>.
+// `timestamp` is the kiosk's local "YYYY-MM-DD HH:MM:SS" (UTC+8, may be a millis() fallback).
+// `ts` is the Firebase server time in ms (added by the firmware patch); prefer it when present.
+export type LogEntry = {
+  id: string;
+  event: string;
+  details?: string;
+  timestamp?: string;
+  ts?: number;
+  student_id?: string;
+};
+
 export type AppNotification = { id: string; kind: Kind; title: string; body: string; at: string; read: boolean };
 export type Unsubscribe = () => void;
 

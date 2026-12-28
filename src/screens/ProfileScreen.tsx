@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ScrollView, Text, StyleSheet } from "react-native";
 import { Screen, Card, Row, FormField, PrimaryButton } from "../components/ui";
 import { useApp } from "../context/AppContext";
@@ -10,6 +10,11 @@ export default function ProfileScreen() {
   const [name, setName] = useState(displayName);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+
+  // The saved name loads asynchronously from storage, so follow it when it arrives.
+  useEffect(() => {
+    setName(displayName);
+  }, [displayName]);
 
   const save = () => {
     const v = name.trim();
@@ -36,7 +41,9 @@ export default function ProfileScreen() {
           error={error}
         />
         <PrimaryButton title={saved ? "Saved" : "Save name"} onPress={save} />
-        <Text style={styles.note}>Your PIN is only visible on this phone, to the student ID linked above.</Text>
+        <Text style={styles.note}>
+          Your PIN is set at the locker kiosk and is never shown in this app. Only share it with the person collecting your item.
+        </Text>
       </ScrollView>
     </Screen>
   );

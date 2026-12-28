@@ -4,6 +4,7 @@ import { SafeAreaView, type Edge } from "react-native-safe-area-context";
 import { DrawerActions, useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, space, type, shadow, STATE_META, EVENT_META, KIND_META } from "../theme";
+import { logClock } from "../utils";
 import type { IconName, LockerView, LogEntry } from "../types";
 
 export function Screen({ children, edges = ["left", "right"] }: { children: React.ReactNode; edges?: Edge[] }) {
@@ -136,7 +137,8 @@ export const LogRow = React.memo(function LogRow({ item, onOpen }: { item: LogEn
         <Text style={s.logTitle}>{meta.label}</Text>
         {!!item.details && <Text style={s.logSub} numberOfLines={1}>{item.details}</Text>}
       </View>
-      <Text style={s.logTime}>{(item.timestamp ?? "").slice(11, 16)}</Text>
+      {/* Prefers the server `ts`, falls back to the kiosk string (UTC+8); empty when the time is unknown. */}
+      <Text style={s.logTime}>{logClock(item)}</Text>
     </Pressable>
   );
 });

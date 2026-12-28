@@ -4,12 +4,14 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Screen, Chip, LogRow, EmptyState } from "../components/ui";
 import { useApp } from "../context/AppContext";
 import { EVENT_META, colors, space, type } from "../theme";
-import { prettyDate } from "../utils";
+import { prettyDate, logTime, logDayKey } from "../utils";
 import type { HistoryStackParamList, Kind, LogEntry } from "../types";
 
 type Props = NativeStackScreenProps<HistoryStackParamList, "History">;
 type Filter = "all" | Kind;
 type Section = { title: string; data: LogEntry[] };
+
+const UNKNOWN_DAY = "Unknown date";
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" },
@@ -33,11 +35,15 @@ export default function HistoryScreen({ navigation }: Props) {
       const text = `${meta?.label ?? r.event} ${r.details ?? ""}`.toLowerCase();
       if (filter !== "all" && meta?.kind !== filter) return;
       if (term && !text.includes(term)) return;
-      const ts = r.timestamp ?? "";
-      const day = /^\d{4}-\d{2}-\d{2}/.test(ts) ? ts.slice(0, 10) : "Unknown date";
+      // Prefers the server `ts`, falls back to the kiosk string (UTC+8).
+      const day = logTime(r) > 0 ? logDayKey(r) : UNKNOWN_DAY;
       (byDay[day] = byDay[day] ?? []).push(r);
     });
-    return Object.keys(byDay).sort().reverse().map((day) => ({ title: day, data: byDay[day] }));
+
+    // Newest day first; entries with no usable time go last (not first, as a plain reverse sort would do).
+    const days = Object.keys(byDay).filter((d) => d !== UNKNOWN_DAY).sort().reverse();
+    if (byDay[UNKNOWN_DAY]) days.push(UNKNOWN_DAY);
+    return days.map((day) => ({ title: day, data: byDay[day] }));
   }, [history, q, filter]);
 
   return (
@@ -68,7 +74,9 @@ export default function HistoryScreen({ navigation }: Props) {
         sections={sections}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => <LogRow item={item} onOpen={openLog} />}
-        renderSectionHeader={({ section }) => <Text style={styles.sectionHeader}>{prettyDate(section.title)}</Text>}
+        renderSectionHeader={({ section }) => (
+          <Text style={styles.sectionHeader}>{section.title === UNKNOWN_DAY ? UNKNOWN_DAY : prettyDate(section.title)}</Text>
+        )}
         stickySectionHeadersEnabled
         refreshing={refreshing}
         onRefresh={refreshHistory}

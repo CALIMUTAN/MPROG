@@ -5,6 +5,18 @@ import { useApp } from "../context/AppContext";
 import { colors, space, type } from "../theme";
 import { errorMessage } from "../utils";
 
+const LINK_TIMEOUT_MS = 15000;
+
+// Realtime Database writes do not fail while the phone is offline: they wait for a connection,
+// so without a timeout the button would show "Linking..." forever.
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("No connection. Check your internet and try again.")), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 export default function LinkStudentScreen() {
   const { linkStudentId, error: authError } = useApp();
   const [id, setId] = useState("");
@@ -21,7 +33,9 @@ export default function LinkStudentScreen() {
     setBusy(true);
     setSubmitError("");
     try {
-      await linkStudentId(id);
+      // On success nothing else is needed here: the student-ID listener fires and RootNavigator
+      // replaces this screen with the main app.
+      await withTimeout(linkStudentId(id), LINK_TIMEOUT_MS);
     } catch (e: unknown) {
       setSubmitError(`Could not link this ID: ${errorMessage(e)}`);
     } finally {
@@ -34,11 +48,17 @@ export default function LinkStudentScreen() {
       <KeyboardAvoidingView style={styles.wrap} behavior={Platform.OS === "ios" ? "padding" : "height"}>
         <Image source={require("../../assets/icon.png")} style={styles.logo} />
         <Text style={styles.title}>Link your student ID</Text>
-        <Text style={styles.body}>SafeLock uses it to show your deposits, your PIN and your activity.</Text>
+        <Text style={styles.body}>
+          Scan your student ID at the SafeLock kiosk first. Then enter the same 10-digit number here to see the locker
+          status, your deposits and your activity.
+        </Text>
         <FormField
           label="Student ID"
           value={id}
-          onChangeText={(t) => setId(t.replace(/\D/g, "").slice(0, 10))}
+          onChangeText={(t) => {
+            setId(t.replace(/\D/g, "").slice(0, 10));
+            if (submitError) setSubmitError(""); // clear the old error once they edit the number
+          }}
           onBlur={() => setTouched(true)}
           keyboardType="number-pad"
           placeholder="10 digits"
