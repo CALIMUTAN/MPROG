@@ -1,11 +1,11 @@
 // Flip to false after the Firebase steps are done and the ESP32 firmware is updated.
-export const USE_MOCK: boolean = true;
+export const USE_MOCK: boolean = false;
 
 // Firebase console > Project settings > Your apps > Web app (</>) > SDK config.
 export const firebaseConfig = {
-  apiKey: "YOUR_WEB_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  databaseURL: "YOUR_DATABASE_URL",
-  projectId: "YOUR_PROJECT_ID",
+  apiKey: "AIzaSyC9nr9_-kXYJmtXDKrqFzxoo2BqJcbttGw",
+  authDomain: "smartlocking.firebaseapp.com",
+  databaseURL: "https://smartlocking-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "smartlocking",
   appId: "YOUR_APP_ID",
 };
