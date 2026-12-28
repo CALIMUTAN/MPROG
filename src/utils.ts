@@ -1,3 +1,5 @@
+import type { LogEntry } from "./types";
+
 export function prettyDate(day: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
   const d = new Date(day + "T00:00:00");
@@ -18,3 +20,31 @@ export function timeAgo(iso: string): string {
 }
 
 export const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+// ---------------------------------------------------------------------------
+// Locker log times
+// The firmware writes two time fields per log entry:
+//   ts        Firebase server time in ms (preferred, no timezone ambiguity)
+//   timestamp the kiosk's local "YYYY-MM-DD HH:MM:SS" string (UTC+8), or raw millis() if NTP wasn't ready
+// ---------------------------------------------------------------------------
+
+const KIOSK_OFFSET_MS = 8 * 3600_000; // the kiosk clock is UTC+8 (Philippines)
+
+/** Milliseconds since epoch for a log entry, or 0 if unknown. Prefers server time `ts`. */
+export function logTime(l: LogEntry): number {
+  if (typeof l.ts === "number" && l.ts > 0) return l.ts;
+  const t = l.timestamp;
+  if (!t || /^\d+$/.test(t)) return 0; // missing, or the firmware's millis() fallback
+  const ms = Date.parse(t.replace(" ", "T") + "+08:00");
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+/** "YYYY-MM-DD" in kiosk time (UTC+8). Only meaningful when logTime(l) > 0. */
+export const logDayKey = (l: LogEntry): string =>
+  new Date(logTime(l) + KIOSK_OFFSET_MS).toISOString().slice(0, 10);
+
+/** "HH:MM" in kiosk time, or "" when the time is unknown. */
+export const logClock = (l: LogEntry): string => {
+  const ms = logTime(l);
+  return ms ? new Date(ms + KIOSK_OFFSET_MS).toISOString().slice(11, 16) : "";
+};
