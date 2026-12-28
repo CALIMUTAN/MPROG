@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Screen, Card, Row } from "../components/ui";
 import { EVENT_META, KIND_META, colors, space, type } from "../theme";
+import { prettyDate, logTime, logDayKey, logClock } from "../utils";
 import type { HistoryStackParamList, IconName } from "../types";
 
 type Props = NativeStackScreenProps<HistoryStackParamList, "LogDetail">;
@@ -12,6 +13,7 @@ export default function LogDetailScreen({ route }: Props) {
   const { log } = route.params; // typed: LogEntry
   const meta = EVENT_META[log.event] ?? { label: log.event, kind: "system" as const, icon: "ellipse-outline" as IconName };
   const k = KIND_META[meta.kind];
+  const when = logTime(log) > 0 ? `${prettyDate(logDayKey(log))}, ${logClock(log)}` : "Unknown";
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ padding: space.lg }}>
@@ -22,7 +24,7 @@ export default function LogDetailScreen({ route }: Props) {
           <Text style={styles.title}>{meta.label}</Text>
         </View>
         <Card>
-          <Row label="Time" value={log.timestamp ?? "Unknown"} />
+          <Row label="Time" value={when} />
           <Row label="Details" value={log.details ?? "None"} />
           <Row label="Event code" value={log.event} />
           <Row label="Student ID" value={log.student_id ?? "Unknown"} />
